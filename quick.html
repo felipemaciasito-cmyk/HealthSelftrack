@@ -299,12 +299,7 @@
   .mcdo-carte-total{padding:10px 12px;border-radius:12px;background:var(--surface2);border:1px solid var(--border);
     font-size:13px;font-weight:700;text-align:center;color:var(--teal)}
 
-  .photo-spinner{width:34px;height:34px;border-radius:50%;margin:0 auto;
-    border:3px solid var(--border);border-top-color:var(--teal);
-    animation:photospin .8s linear infinite}
-  @keyframes photospin{to{transform:rotate(360deg)}}
   .photo-note{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.5;font-style:italic}
-  .photo-thumb{width:64px;height:64px;border-radius:10px;object-fit:cover;border:1px solid var(--border)}
   .photo-add-row{display:flex;gap:8px;margin:10px 0}
   .photo-add-row input{flex:1;padding:9px 12px;border-radius:12px;background:var(--surface2);
     border:1px solid var(--border);color:var(--text);font-size:12.5px;font-family:inherit}
@@ -653,9 +648,9 @@
       </div>
 
       <div class="opts" id="mtOptsMethod" style="display:none">
-        <div class="opt" data-method="photo">
-          <span class="oi" data-icon="camera"></span>
-          <div><div class="on">Photo de l'assiette</div><div class="od">reconnaissance IA + texte libre</div></div>
+        <div class="opt" data-method="texte">
+          <span class="oi" data-icon="meal"></span>
+          <div><div class="on">Saisie libre</div><div class="od">tes aliments et leurs quantités</div></div>
         </div>
         <div class="opt" data-method="mcdo">
           <span class="oi" data-icon="mcdo"></span>
@@ -709,18 +704,6 @@
       <div class="sheet-close" id="mealCancel"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
       <div class="sheet-title" id="mealTitle">QU'AS-TU MANGÉ ?</div>
       <div class="sheet-last" id="mealSub" style="display:none"></div>
-
-      <div id="mealPhotoThumbs" style="display:none;flex-wrap:wrap;gap:8px;margin-bottom:10px"></div>
-      <button class="opt" id="mealPhotoBtn" type="button" style="width:100%;margin-bottom:12px">
-        <span class="oi" data-icon="camera"></span>
-        <div><div class="on" id="mealPhotoLabel">Ajouter une photo du repas</div><div class="od">reconnaissance automatique par IA, modifiable ensuite</div></div>
-      </button>
-      <div id="mealPhotoLoading" style="display:none;text-align:center;padding:16px 0">
-        <div class="photo-spinner"></div>
-        <div style="margin-top:10px;font-size:13px;font-weight:600" id="mealPhotoLoadingText">Analyse de la photo…</div>
-      </div>
-      <div id="mealPhotoError" class="m-warn" style="display:none;color:#F87171;margin-bottom:10px"></div>
-      <input type="file" id="mealPhotoInput" accept="image/*" multiple style="display:none"/>
 
       <textarea class="m-field" id="mealInput" rows="3"
         placeholder="riz 200g, poulet 150g, huile 1 cuillère"></textarea>
@@ -2384,17 +2367,10 @@
 
 
 
-  /* ---------- saisie d'un repas en texte libre + photo IA, avec recettes éditables ---------- */
+  /* ---------- saisie d'un repas en texte libre, avec recettes éditables ---------- */
   const sheetMeal   = document.getElementById('sheetMeal');
   const mealTitle   = document.getElementById('mealTitle');
   const mealSub     = document.getElementById('mealSub');
-  const mealPhotoThumbs      = document.getElementById('mealPhotoThumbs');
-  const mealPhotoBtn         = document.getElementById('mealPhotoBtn');
-  const mealPhotoLabel       = document.getElementById('mealPhotoLabel');
-  const mealPhotoLoading     = document.getElementById('mealPhotoLoading');
-  const mealPhotoLoadingText = document.getElementById('mealPhotoLoadingText');
-  const mealPhotoError       = document.getElementById('mealPhotoError');
-  const mealPhotoInput       = document.getElementById('mealPhotoInput');
   const mealInput   = document.getElementById('mealInput');
   const mealResult  = document.getElementById('mealResult');
   const mealKcal    = document.getElementById('mealKcal');
@@ -2498,12 +2474,11 @@
 
   function analyse(){
     const txt = mealInput.value.trim();
-    const kept = state.filter(it => it.fromPhoto);
-    if (!txt) { state = kept; state.unknown = []; renderState(); return; }
+    if (!txt) { state = []; state.unknown = []; renderState(); return; }
     const r = NUTRI.parseMeal(txt);
     const parsed = r.items.map(it => Object.assign({ key: uid(), open: false }, it,
       it.isDish ? { ingredients: it.ingredients.map(s => Object.assign({ key: uid() }, s)) } : {}));
-    state = kept.concat(parsed);
+    state = parsed;
     state.unknown = r.unknown;
     renderState();
   }
@@ -2512,70 +2487,6 @@
   mealInput.addEventListener('input', () => {
     clearTimeout(analyseTimer);
     analyseTimer = setTimeout(analyse, 260);
-  });
-
-  mealPhotoBtn.addEventListener('click', () => mealPhotoInput.click());
-
-  mealPhotoInput.addEventListener('change', async () => {
-    const files = mealPhotoInput.files ? [...mealPhotoInput.files] : [];
-    if (!files.length) return;
-
-    files.forEach(file => {
-      const img = document.createElement('img');
-      img.className = 'photo-thumb';
-      img.src = URL.createObjectURL(file);
-      mealPhotoThumbs.appendChild(img);
-    });
-    mealPhotoThumbs.style.display = 'flex';
-    mealPhotoLabel.textContent = `Ajouter d'autres photos`;
-    mealPhotoError.style.display = 'none';
-    mealPhotoLoading.style.display = '';
-    mealPhotoLoadingText.textContent = files.length > 1
-      ? `Analyse des ${files.length} photos…` : 'Analyse de la photo…';
-
-    try {
-      const images = await Promise.all(files.map(file => new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const res = reader.result;
-          const m = /^data:([^;]+);base64,(.*)$/.exec(res);
-          if (!m) return reject(new Error('format image invalide'));
-          resolve({ mediaType: m[1], base64: m[2] });
-        };
-        reader.onerror = () => reject(new Error('lecture impossible'));
-        reader.readAsDataURL(file);
-      })));
-
-      const result = await analyserPhotoAssiette(images);
-      mealPhotoLoading.style.display = 'none';
-
-      if (!result || !Array.isArray(result.items) || result.items.length === 0) {
-        mealPhotoError.textContent = "Je n'ai pas réussi à identifier d'aliments sur cette photo. Réessaie, ou ajoute-les en texte ci-dessous.";
-        mealPhotoError.style.display = '';
-        return;
-      }
-
-      result.items.forEach(it => {
-        const name = String(it.name || 'Aliment').trim();
-        const grams = Math.round(it.grams) || 100;
-        const kcal = Math.round(it.kcal) || 0;
-        const protein = it.protein || 0, carbs = it.carbs || 0, fat = it.fat || 0;
-        // dérive une base pour 100g à partir de l'estimation IA, pour que la quantité
-        // reste éditable ensuite exactement comme un ingrédient de la base locale
-        const f = grams > 0 ? 100 / grams : 1;
-        NUTRI.registerAiFood(name, kcal * f, protein * f, carbs * f, fat * f);
-        const line = NUTRI.ingredientLine(name, grams) || { name, grams, kcal, protein, carbs, fat };
-        state.push(Object.assign({ key: uid(), open: false, assumed: true, fromPhoto: true }, line));
-      });
-      renderState();
-      if (navigator.vibrate) navigator.vibrate([10, 22, 10]);
-    } catch (err) {
-      mealPhotoLoading.style.display = 'none';
-      mealPhotoError.textContent = "L'analyse a échoué (connexion ou erreur du service). Réessaie, ou ajoute ce repas en texte ci-dessous.";
-      mealPhotoError.style.display = '';
-    } finally {
-      mealPhotoInput.value = '';
-    }
   });
 
   mealRecent.addEventListener('click', e => {
@@ -2728,12 +2639,6 @@
     renderState();
     mealWarn.style.display = 'none';
     renderRecent();
-    mealPhotoThumbs.style.display = 'none';
-    mealPhotoThumbs.innerHTML = '';
-    mealPhotoLabel.textContent = 'Ajouter une photo du repas';
-    mealPhotoLoading.style.display = 'none';
-    mealPhotoError.style.display = 'none';
-    mealPhotoInput.value = '';
     sheetBack.classList.add('show');
     sheetMeal.classList.add('show');
     setTimeout(() => mealInput.focus(), 320);
@@ -2900,9 +2805,9 @@
     const kind = opt.dataset.kind, period = opt.dataset.period;
     const label = opt.querySelector('.on').textContent;
     if (kind === 'petit-dej') {
-      // pas de choix de méthode : direct sur Photo + texte libre
+      // pas de choix de méthode : direct sur la saisie libre
       mtChosenPeriod = period; mtChosenLabel = label;
-      mtFinish('photo');
+      mtFinish('texte');
     } else {
       mtGoMethodStep(period, label, false);
     }
@@ -3153,40 +3058,6 @@
     const cb = onMcdoCancel; onMcdoDone = null; onMcdoCancel = null;
     if(cb) cb();
   });
-
-  async function analyserPhotoAssiette(images){
-    try {
-      const imageBlocks = images.map(img => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.base64 } }));
-      const multiNote = images.length > 1
-        ? `Ces ${images.length} photos montrent le MÊME repas, pris sous des angles ou pour des plats différents (ex. plat principal, accompagnement, dessert). Combine-les en une seule liste d'aliments pour ce repas, sans compter un même élément deux fois s'il apparaît sur plusieurs photos.`
-        : `Cette photo montre un repas.`;
-      const resp = await fetch('https://pdm-proxy.felipemaciasito.workers.dev', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-App-Secret': 'TPy1MLl-aMl0EX27ji4ZG-HxLZ2qbQIo' },
-        body: JSON.stringify({
-          model: 'claude-sonnet-4-6',
-          max_tokens: 900,
-          messages: [{
-            role: 'user',
-            content: [
-              ...imageBlocks,
-              { type: 'text', text:
-`Tu es un expert en analyse nutritionnelle visuelle. ${multiNote}
-Identifie chaque aliment ou plat distinct visible. Pour chaque élément, estime la quantité réaliste en grammes (à vue d'œil, portion telle que servie) et calcule les valeurs nutritionnelles correspondant à CETTE quantité estimée (pas pour 100g).
-Réponds UNIQUEMENT avec un objet JSON strict, sans texte autour ni balises markdown, au format exact :
-{"items": [{"name": "nom précis en français", "grams": nombre, "kcal": nombre, "protein": nombre, "carbs": nombre, "fat": nombre}], "confidence": "haute"|"moyenne"|"basse", "assumption": "courte note sur les hypothèses retenues (cuisson, sauce, huile cachée, taille de l'assiette, éléments combinés entre les photos...)"}
-Si aucune des photos ne montre de nourriture identifiable, réponds avec {"items": [], "confidence": "basse", "assumption": "aucun aliment identifié"}.` }
-            ]
-          }]
-        })
-      });
-      const data = await resp.json();
-      const text = ((data.content || []).map(b => b.text || '').join('')).replace(/```json|```/g, '').trim();
-      return JSON.parse(text);
-    } catch(e){
-      return null;
-    }
-  }
 
   document.querySelectorAll('[data-icon]').forEach(el=>{ el.innerHTML = ICONS[el.dataset.icon]; });
   document.addEventListener('contextmenu', e=>{
