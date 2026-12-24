@@ -1674,6 +1674,8 @@
         fallbackName += ' (' + MOMENT_LABEL[d.mealMoment] + ')';
       }
     }
+    // le choix « moment / type » arrive déjà en clair (« Déjeuner », « Nuit (Encas) »)
+    else if (d.mealKind) fallbackName = d.mealKind;
     var meal = {
       id: newId(),
       date: dt,
@@ -1709,7 +1711,7 @@
       var x = m[i];
       if (!x || !x.name) continue;
       var n = String(x.name).trim();
-      if (!n || n === 'Repas rapide') continue;
+      if (!n || n === 'Repas rapide' || !(parseFloat(x.kcal) > 0)) continue;
       var key = n.toLowerCase();
       if (seen[key]) continue;
       seen[key] = 1;
@@ -2126,6 +2128,7 @@
       openMealDeleteSheet();
       return;
     }
+    if(k === 'weight' && !window.confirm('Supprimer cette pesée ?')) return;
     const el = badgeEls[k];
     const last = counts[k] === 1;
 
@@ -2758,8 +2761,8 @@
       kcal: Math.round(t.kcal), protein: Math.round(t.protein),
       carbs: Math.round(t.carbs), fat: Math.round(t.fat),
       items: state.flatMap(it => it.isDish
-        ? it.ingredients.map(s => ({ name: s.name, qty: s.grams, unit: 'g', kcal: s.kcal }))
-        : [{ name: it.name, qty: it.grams, unit: 'g', kcal: it.kcal }])
+        ? it.ingredients.map(s => ({ name: s.name, qty: s.grams, unit: 'g', kcal: s.kcal, protein: s.protein, carbs: s.carbs, fat: s.fat }))
+        : [{ name: it.name, qty: it.grams, unit: 'g', kcal: it.kcal, protein: it.protein, carbs: it.carbs, fat: it.fat }])
     };
     if (navigator.vibrate) navigator.vibrate([10,25,10]);
     closeMealSheet();
@@ -3080,7 +3083,7 @@
     const drinkF  = mcdoFood(mcdoChoice.drink);
     const dessertF = mcdoFood(mcdoChoice.dessert);
     const parts = [burgerF, sideF, drinkF, dessertF].filter(Boolean);
-    const items = parts.map(f=>({name:f[0], qty:'1', unit:null, kcal:Math.round(f[1])}));
+    const items = parts.map(f=>({name:f[0], qty:'1', unit:null, kcal:Math.round(f[1]), protein:f[2]||0, carbs:f[3]||0, fat:f[4]||0}));
     const sum = (idx)=> parts.reduce((a,f)=>a+(f[idx]||0),0);
     const isHappy = mcdoChoice.format === 'happy';
     const formatLabel = isHappy ? 'Happy Meal' : (mcdoChoice.format === 'maxi' ? 'Maxi Best Of' : 'Best Of');
@@ -3093,7 +3096,7 @@
   function mcdoBuildCarteMeal(){
     const checked = [...mcdoCarteList.querySelectorAll('input:checked')].map(c=>c.dataset.name);
     const foods = checked.map(mcdoFood).filter(Boolean);
-    const items = foods.map(f=>({name:f[0], qty:'1', unit:null, kcal:Math.round(f[1])}));
+    const items = foods.map(f=>({name:f[0], qty:'1', unit:null, kcal:Math.round(f[1]), protein:f[2]||0, carbs:f[3]||0, fat:f[4]||0}));
     const sum = (idx)=> foods.reduce((a,f)=>a+(f[idx]||0),0);
     return {
       name: checked.length === 1 ? `McDo — ${checked[0].replace(/^McDo /,'')}` : `McDo — à la carte (${checked.length} articles)`,
