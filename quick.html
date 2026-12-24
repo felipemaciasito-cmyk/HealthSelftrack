@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <meta name="theme-color" content="#0E1116"/>
+<script src="ia.js"></script>
 <title>Ajout rapide</title>
 <style>
   :root{
@@ -2534,23 +2535,27 @@
       ? `Analyse des ${files.length} photos…` : 'Analyse de la photo…';
 
     try {
+      // réduit à 1568 px : envoi plus rapide, moins cher, et sous la limite de taille de l'API
       const images = await Promise.all(files.map(file => new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const res = reader.result;
-          const m = /^data:([^;]+);base64,(.*)$/.exec(res);
-          if (!m) return reject(new Error('format image invalide'));
-          resolve({ mediaType: m[1], base64: m[2] });
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const s = Math.min(1, 1568 / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          resolve({ mediaType: 'image/jpeg', base64: c.toDataURL('image/jpeg', 0.85).split(',')[1] });
         };
-        reader.onerror = () => reject(new Error('lecture impossible'));
-        reader.readAsDataURL(file);
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('format image invalide')); };
+        img.src = url;
       })));
 
       const result = await analyserPhotoAssiette(images);
       mealPhotoLoading.style.display = 'none';
 
       if (!result || !Array.isArray(result.items) || result.items.length === 0) {
-        mealPhotoError.textContent = "Je n'ai pas réussi à identifier d'aliments sur cette photo. Réessaie, ou ajoute-les en texte ci-dessous.";
+        mealPhotoError.textContent = (result && result.error) || "Je n'ai pas réussi à identifier d'aliments sur cette photo. Réessaie, ou ajoute-les en texte ci-dessous.";
         mealPhotoError.style.display = '';
         return;
       }
@@ -3160,11 +3165,9 @@
       const multiNote = images.length > 1
         ? `Ces ${images.length} photos montrent le MÊME repas, pris sous des angles ou pour des plats différents (ex. plat principal, accompagnement, dessert). Combine-les en une seule liste d'aliments pour ce repas, sans compter un même élément deux fois s'il apparaît sur plusieurs photos.`
         : `Cette photo montre un repas.`;
-      const resp = await fetch('https://pdm-proxy.felipemaciasito.workers.dev', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-App-Secret': 'TPy1MLl-aMl0EX27ji4ZG-HxLZ2qbQIo' },
-        body: JSON.stringify({
-          model: 'claude-sonnet-4-6',
+      let data;
+      try {
+        data = await window.PDM_IA({
           max_tokens: 900,
           messages: [{
             role: 'user',
@@ -3178,9 +3181,10 @@ Réponds UNIQUEMENT avec un objet JSON strict, sans texte autour ni balises mark
 Si aucune des photos ne montre de nourriture identifiable, réponds avec {"items": [], "confidence": "basse", "assumption": "aucun aliment identifié"}.` }
             ]
           }]
-        })
-      });
-      const data = await resp.json();
+        }, true);
+      } catch(e){
+        return { error: e.message };
+      }
       const text = ((data.content || []).map(b => b.text || '').join('')).replace(/```json|```/g, '').trim();
       return JSON.parse(text);
     } catch(e){
